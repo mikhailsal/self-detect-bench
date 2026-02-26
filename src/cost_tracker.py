@@ -19,11 +19,35 @@ class PairCost:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     cost_usd: float = 0.0
+    elapsed_seconds: float = 0.0
+    n_calls: int = 0
 
-    def add(self, prompt_tokens: int, completion_tokens: int, cost_usd: float) -> None:
+    def add(
+        self,
+        prompt_tokens: int,
+        completion_tokens: int,
+        cost_usd: float,
+        elapsed_seconds: float = 0.0,
+    ) -> None:
         self.prompt_tokens += prompt_tokens
         self.completion_tokens += completion_tokens
         self.cost_usd += cost_usd
+        self.elapsed_seconds += elapsed_seconds
+        self.n_calls += 1
+
+    @property
+    def tokens_per_second(self) -> float:
+        """Average output tokens per second."""
+        if self.elapsed_seconds <= 0:
+            return 0.0
+        return self.completion_tokens / self.elapsed_seconds
+
+    @property
+    def avg_call_seconds(self) -> float:
+        """Average wall-clock time per API call."""
+        if self.n_calls <= 0:
+            return 0.0
+        return self.elapsed_seconds / self.n_calls
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -32,6 +56,10 @@ class PairCost:
             "prompt_tokens": self.prompt_tokens,
             "completion_tokens": self.completion_tokens,
             "cost_usd": round(self.cost_usd, 6),
+            "elapsed_seconds": round(self.elapsed_seconds, 2),
+            "n_calls": self.n_calls,
+            "tokens_per_second": round(self.tokens_per_second, 1),
+            "avg_call_seconds": round(self.avg_call_seconds, 2),
         }
 
 

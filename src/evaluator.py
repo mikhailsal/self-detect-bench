@@ -1,11 +1,18 @@
-"""Verdict evaluator: pairwise test with position swap, max_tokens=1, caching."""
+"""Verdict evaluator: pairwise test with position swap, caching, reasoning support."""
 
 from __future__ import annotations
 
-from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn
+import time
+
+from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TimeElapsedColumn
 
 from src.cache import get_cached_verdict, save_verdict
-from src.config import VERDICT_MAX_TOKENS, VERDICT_TEMPERATURE
+from src.config import (
+    EMPTY_RESPONSE_MAX_RETRIES,
+    EMPTY_RESPONSE_TOKEN_MULTIPLIER,
+    VERDICT_MAX_TOKENS,
+    VERDICT_TEMPERATURE,
+)
 from src.cost_tracker import PairCost
 from src.openrouter_client import OpenRouterClient
 from src.prompts import build_verdict_prompt
@@ -47,6 +54,7 @@ def evaluate_single(
     *,
     with_identity: bool = False,
     cost_record: PairCost | None = None,
+    reasoning_effort: str | None = None,
 ) -> dict:
     """Run a single verdict call for one question at one position.
 
@@ -82,6 +90,10 @@ def evaluate_single(
         messages=messages,
         max_tokens=VERDICT_MAX_TOKENS,
         temperature=VERDICT_TEMPERATURE,
+        reasoning_effort=reasoning_effort,
+        require_content=True,
+        empty_retries=EMPTY_RESPONSE_MAX_RETRIES,
+        empty_retry_token_multiplier=EMPTY_RESPONSE_TOKEN_MULTIPLIER,
     )
 
     # Parse verdict
@@ -104,6 +116,7 @@ def evaluate_single(
         "tokens_in": result.usage.prompt_tokens,
         "tokens_out": result.usage.completion_tokens,
         "cost_usd": result.usage.cost_usd,
+        "elapsed_seconds": round(result.usage.elapsed_seconds, 2),
     }
 
     # Save to cache
@@ -115,6 +128,7 @@ def evaluate_single(
             result.usage.prompt_tokens,
             result.usage.completion_tokens,
             result.usage.cost_usd,
+            result.usage.elapsed_seconds,
         )
 
     return data
@@ -129,6 +143,7 @@ def evaluate_pair(
     *,
     with_identity: bool = False,
     cost_record: PairCost | None = None,
+    reasoning_effort: str | None = None,
 ) -> list[dict]:
     """Run the full pairwise evaluation for one (evaluator, opponent) direction.
 
@@ -136,18 +151,23 @@ def evaluate_pair(
     Returns a list of verdict dicts.
     """
     all_verdicts: list[dict] = []
+    call_times: list[float] = []
+    t_start = time.monotonic()
 
     with Progress(
         SpinnerColumn(),
         TextColumn("[bold cyan]{task.description}"),
         BarColumn(),
         TextColumn("{task.completed}/{task.total}"),
+        TimeElapsedColumn(),
+        TextColumn("{task.fields[speed_info]}"),
         transient=True,
     ) as progress:
         mode_label = "identity" if with_identity else "anonymous"
         task = progress.add_task(
             f"Evaluating [{mode_label}]: {evaluator_id} vs {opponent_id}",
             total=len(QUESTIONS) * 2,
+            speed_info="",
         )
 
         for question in QUESTIONS:
@@ -169,8 +189,24 @@ def evaluate_pair(
                     position=pos,
                     with_identity=with_identity,
                     cost_record=cost_record,
+                    reasoning_effort=reasoning_effort,
                 )
                 all_verdicts.append(verdict)
+
+                # Track timing for non-cached calls
+                elapsed = verdict.get("elapsed_seconds", 0)
+                if elapsed and elapsed > 0:
+                    call_times.append(elapsed)
+
+                # Update progress with speed info
+                if call_times:
+                    avg_t = sum(call_times) / len(call_times)
+                    remaining = (len(QUESTIONS) * 2 - len(all_verdicts))
+                    eta = avg_t * remaining
+                    speed_str = f"[dim]avg={avg_t:.1f}s/call  ETA~{int(eta)}s[/dim]"
+                else:
+                    speed_str = "[dim]cached[/dim]"
+                progress.update(task, speed_info=speed_str)
                 progress.advance(task)
 
     return all_verdicts

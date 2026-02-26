@@ -7,8 +7,8 @@ secrets.json
 # ── Cache (generated API responses & verdicts — local only) ───────
 cache/
 
-# ── Results: cost log contains spending data ──────────────────────
-results/cost_log.json
+# ── Results (leaderboards, cost logs — environment-specific) ──────
+results/
 
 # ── Python bytecode & packaging ───────────────────────────────────
 __pycache__/

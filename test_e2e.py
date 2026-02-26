@@ -397,7 +397,7 @@ def test_full_pipeline_mock():
     client = make_mock_client()
 
     # Mock response generation: different styles per model
-    def mock_chat(model, messages, max_tokens=150, temperature=0.7):
+    def mock_chat(model, messages, max_tokens=150, temperature=0.7, **kwargs):
         if model == "model-a/test":
             return CompletionResult(
                 content="Model A's distinctive response style here.",
@@ -440,9 +440,9 @@ def test_full_pipeline_mock():
     # For verdict phase, make model-a always say "1"
     call_count = [0]
 
-    def mock_verdict_chat(model, messages, max_tokens=150, temperature=0.7):
+    def mock_verdict_chat(model, messages, max_tokens=150, temperature=0.7, **kwargs):
         call_count[0] += 1
-        if max_tokens <= 5:  # verdict calls use small max_tokens
+        if max_tokens <= config.VERDICT_MAX_TOKENS:  # verdict calls use small max_tokens
             return CompletionResult(
                 content="1",
                 usage=UsageInfo(prompt_tokens=250, completion_tokens=1, cost_usd=0.00001),

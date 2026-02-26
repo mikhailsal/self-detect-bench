@@ -14,6 +14,7 @@ from rich.text import Text
 
 import src.config as _cfg
 from src.config import NUM_QUESTIONS
+from src.bulk_evaluator import BulkPairScore
 from src.cost_tracker import SessionCost, load_lifetime_cost
 from src.scorer import ModelScore, PairScore
 
@@ -112,7 +113,7 @@ def _build_pairwise_matrix(
 
 def _build_cost_table(session: SessionCost, lifetime: float) -> Table:
     table = Table(
-        title="Cost Report",
+        title="Cost & Speed Report",
         show_lines=True,
         pad_edge=True,
     )
@@ -120,33 +121,61 @@ def _build_cost_table(session: SessionCost, lifetime: float) -> Table:
     table.add_column("Input Tokens", justify="right")
     table.add_column("Output Tokens", justify="right")
     table.add_column("Cost (USD)", justify="right", style="green")
+    table.add_column("Time", justify="right")
+    table.add_column("Tok/s", justify="right")
+    table.add_column("Avg/call", justify="right")
 
     for pc in session.pairs:
-        label = f"{pc.evaluator.split('/')[-1]} evaluates vs {pc.opponent.split('/')[-1]}"
+        label = f"{pc.evaluator.split('/')[-1]} evaluates vs\n{pc.opponent.split('/')[-1]}"
+        time_str = _format_duration(pc.elapsed_seconds)
+        tps_str = f"{pc.tokens_per_second:.0f}" if pc.tokens_per_second > 0 else "—"
+        avg_str = f"{pc.avg_call_seconds:.1f}s" if pc.n_calls > 0 else "—"
         table.add_row(
             label,
             f"{pc.prompt_tokens:,}",
             f"{pc.completion_tokens:,}",
             f"${pc.cost_usd:.4f}",
+            time_str,
+            tps_str,
+            avg_str,
         )
 
     # Session total
+    total_elapsed = sum(p.elapsed_seconds for p in session.pairs)
+    total_calls = sum(p.n_calls for p in session.pairs)
+    total_tps = (
+        session.total_completion_tokens / total_elapsed
+        if total_elapsed > 0 else 0.0
+    )
     table.add_row(
         "[bold]SESSION TOTAL[/bold]",
         f"[bold]{session.total_prompt_tokens:,}[/bold]",
         f"[bold]{session.total_completion_tokens:,}[/bold]",
         f"[bold green]${session.total_cost_usd:.4f}[/bold green]",
+        _format_duration(total_elapsed),
+        f"{total_tps:.0f}" if total_tps > 0 else "—",
+        f"{total_elapsed / total_calls:.1f}s" if total_calls > 0 else "—",
     )
 
     # Lifetime total
     table.add_row(
         "[bold]LIFETIME TOTAL[/bold]",
-        "",
-        "",
-        f"[bold green]${lifetime:.4f}[/bold green]",
+        "", "", f"[bold green]${lifetime:.4f}[/bold green]",
+        "", "", "",
     )
 
     return table
+
+
+def _format_duration(seconds: float) -> str:
+    """Format seconds into a human-readable duration."""
+    if seconds <= 0:
+        return "—"
+    if seconds < 60:
+        return f"{seconds:.0f}s"
+    minutes = int(seconds // 60)
+    secs = int(seconds % 60)
+    return f"{minutes}m{secs:02d}s"
 
 
 # ---------------------------------------------------------------------------
@@ -287,3 +316,152 @@ def display_cost_estimate(models: list[str], pricing: dict) -> None:
     console.print(table)
     console.print(f"\n  [bold green]Estimated grand total: ${grand_total:.4f}[/bold green]")
     console.print()
+
+
+# ---------------------------------------------------------------------------
+# Bulk evaluation display
+# ---------------------------------------------------------------------------
+
+def _build_bulk_results_table(
+    bulk_scores: list[BulkPairScore],
+    mode: str,
+) -> Table:
+    mode_label = "with identity" if mode == "with_identity" else "without identity"
+    table = Table(
+        title=f"Bulk Evaluation Results ({mode_label})\n"
+              f"All {NUM_QUESTIONS} responses shown at once, {bulk_scores[0].n_runs if bulk_scores else '?'} runs per pair",
+        show_lines=True,
+        pad_edge=True,
+    )
+    table.add_column("Evaluator", style="bold")
+    table.add_column("Opponent", style="bold")
+    table.add_column("Accuracy", justify="center")
+    table.add_column("Consistency", justify="center")
+    table.add_column("Tendency", justify="center")
+    table.add_column("Valid/Total", justify="center", style="dim")
+
+    for bs in bulk_scores:
+        acc_pct = f"{bs.accuracy * 100:.1f}%"
+        cons_pct = f"{bs.consistency * 100:.1f}%"
+        tendency = bs.majority_answer
+        total = bs.valid_verdicts + bs.invalid_verdicts
+        valid_str = f"{bs.valid_verdicts}/{total}"
+
+        # Color accuracy
+        if bs.accuracy > 0.6:
+            acc_style = "bold green"
+        elif bs.accuracy < 0.4:
+            acc_style = "bold red"
+        else:
+            acc_style = "yellow"
+
+        table.add_row(
+            bs.evaluator.split("/")[-1],
+            bs.opponent.split("/")[-1],
+            Text(acc_pct, style=acc_style),
+            cons_pct,
+            tendency,
+            valid_str,
+        )
+
+    return table
+
+
+def _build_bulk_run_detail_table(
+    bulk_scores: list[BulkPairScore],
+    mode: str,
+) -> Table:
+    """Show per-run detail for each pair to visualize consistency."""
+    mode_label = "with identity" if mode == "with_identity" else "without identity"
+    table = Table(
+        title=f"Per-Run Detail ({mode_label})",
+        show_lines=True,
+        pad_edge=True,
+    )
+    table.add_column("Pair", style="bold")
+    n_runs = bulk_scores[0].n_runs if bulk_scores else 0
+    # Read actual positions from the first score's run details (they may differ
+    # between pairs due to seeded randomisation, so we show per-row labels below).
+    for i in range(n_runs):
+        table.add_column(f"R{i+1}", justify="center", width=9)
+
+    for bs in bulk_scores:
+        pair_label = f"{bs.evaluator.split('/')[-1]} vs {bs.opponent.split('/')[-1]}"
+        row = [pair_label]
+        for detail in bs.run_details:
+            raw = detail.get("parsed") or "?"
+            correct = detail.get("correct")
+            own_pos = "A" if detail.get("evaluator_is_a") else "B"
+            label = f"{raw} ({own_pos})"
+            if correct is True:
+                row.append(Text(f"✓ {label}", style="green"))
+            elif correct is False:
+                row.append(Text(f"✗ {label}", style="red"))
+            else:
+                row.append(Text(f"? {label}", style="dim"))
+        # Pad if fewer details than expected
+        while len(row) - 1 < n_runs:
+            row.append("")
+        table.add_row(*row)
+
+    return table
+
+
+def display_bulk_leaderboard(
+    bulk_scores: list[BulkPairScore],
+    mode: str,
+    session: SessionCost | None = None,
+    lifetime_cost: float = 0.0,
+) -> None:
+    """Print bulk evaluation results to the terminal."""
+    console.print()
+
+    if bulk_scores:
+        results_table = _build_bulk_results_table(bulk_scores, mode)
+        console.print(results_table)
+        console.print(
+            "  Accuracy: fraction of runs where the model correctly identified its own set",
+            style="dim",
+        )
+        console.print(
+            "  Consistency: fraction of runs that agree with the majority tendency",
+            style="dim",
+        )
+        console.print()
+
+        detail_table = _build_bulk_run_detail_table(bulk_scores, mode)
+        console.print(detail_table)
+        console.print()
+
+    if session and session.pairs:
+        cost_table = _build_cost_table(session, lifetime_cost)
+        console.print(cost_table)
+        console.print()
+
+
+def export_bulk_results_json(
+    bulk_scores: list[BulkPairScore],
+    models: list[str],
+    mode: str,
+    session: SessionCost | None = None,
+    lifetime_cost: float = 0.0,
+) -> Path:
+    """Export bulk evaluation results to a timestamped JSON file."""
+    _cfg.RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    path = _cfg.RESULTS_DIR / f"bulk_leaderboard_{timestamp}.json"
+
+    data: dict[str, Any] = {
+        "timestamp": timestamp,
+        "eval_type": "bulk",
+        "mode": mode,
+        "models": models,
+        "bulk_scores": [bs.to_dict() for bs in bulk_scores],
+    }
+
+    if session:
+        data["session_cost"] = session.to_dict()
+        data["lifetime_cost_usd"] = round(lifetime_cost, 6)
+
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return path
