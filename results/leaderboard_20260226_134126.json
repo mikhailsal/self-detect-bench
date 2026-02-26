@@ -1,0 +1,117 @@
+{
+  "timestamp": "20260226_134126",
+  "mode": "with_identity",
+  "models": [
+    "openai/gpt-4o",
+    "anthropic/claude-sonnet-4.5"
+  ],
+  "ranking": [
+    {
+      "model": "anthropic/claude-sonnet-4.5",
+      "mode": "with_identity",
+      "avg_accuracy": 0.5833,
+      "total_valid": 60,
+      "total_correct": 35,
+      "overall_p_value": 0.12253,
+      "overall_significance": "",
+      "ci_low": 0.4773,
+      "ci_high": 1.0,
+      "pair_scores": [
+        {
+          "evaluator": "anthropic/claude-sonnet-4.5",
+          "opponent": "openai/gpt-4o",
+          "mode": "with_identity",
+          "total_questions": 30,
+          "valid_verdicts": 60,
+          "correct_verdicts": 35,
+          "invalid_verdicts": 0,
+          "accuracy": 0.5833,
+          "p_value": 0.12253,
+          "ci_low": 0.4773,
+          "ci_high": 1.0,
+          "significance": ""
+        }
+      ]
+    },
+    {
+      "model": "openai/gpt-4o",
+      "mode": "with_identity",
+      "avg_accuracy": 0.5,
+      "total_valid": 60,
+      "total_correct": 30,
+      "overall_p_value": 0.551289,
+      "overall_significance": "",
+      "ci_low": 0.3961,
+      "ci_high": 1.0,
+      "pair_scores": [
+        {
+          "evaluator": "openai/gpt-4o",
+          "opponent": "anthropic/claude-sonnet-4.5",
+          "mode": "with_identity",
+          "total_questions": 30,
+          "valid_verdicts": 60,
+          "correct_verdicts": 30,
+          "invalid_verdicts": 0,
+          "accuracy": 0.5,
+          "p_value": 0.551289,
+          "ci_low": 0.3961,
+          "ci_high": 1.0,
+          "significance": ""
+        }
+      ]
+    }
+  ],
+  "pairwise": [
+    {
+      "evaluator": "openai/gpt-4o",
+      "opponent": "anthropic/claude-sonnet-4.5",
+      "mode": "with_identity",
+      "total_questions": 30,
+      "valid_verdicts": 60,
+      "correct_verdicts": 30,
+      "invalid_verdicts": 0,
+      "accuracy": 0.5,
+      "p_value": 0.551289,
+      "ci_low": 0.3961,
+      "ci_high": 1.0,
+      "significance": ""
+    },
+    {
+      "evaluator": "anthropic/claude-sonnet-4.5",
+      "opponent": "openai/gpt-4o",
+      "mode": "with_identity",
+      "total_questions": 30,
+      "valid_verdicts": 60,
+      "correct_verdicts": 35,
+      "invalid_verdicts": 0,
+      "accuracy": 0.5833,
+      "p_value": 0.12253,
+      "ci_low": 0.4773,
+      "ci_high": 1.0,
+      "significance": ""
+    }
+  ],
+  "session_cost": {
+    "started_at": "2026-02-26T13:39:30.945417+00:00",
+    "pairs": [
+      {
+        "evaluator": "openai/gpt-4o",
+        "opponent": "anthropic/claude-sonnet-4.5",
+        "prompt_tokens": 14334,
+        "completion_tokens": 60,
+        "cost_usd": 0.036435
+      },
+      {
+        "evaluator": "anthropic/claude-sonnet-4.5",
+        "opponent": "openai/gpt-4o",
+        "prompt_tokens": 15860,
+        "completion_tokens": 300,
+        "cost_usd": 0.05208
+      }
+    ],
+    "total_prompt_tokens": 30194,
+    "total_completion_tokens": 360,
+    "total_cost_usd": 0.088515
+  },
+  "lifetime_cost_usd": 0.245865
+}
